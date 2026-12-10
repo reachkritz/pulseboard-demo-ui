@@ -4,14 +4,200 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PulseBoard</title>
-  <script>
-    const hasSession = document.cookie.split(';').some(c => c.trim().startsWith('demo_session='));
-    window.location.replace(hasSession ? './dashboard.html' : './login.html');
-  </script>
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <noscript>
-    <p>Redirecting to <a href="./login.html">Sign in</a>...</p>
-  </noscript>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>PulseBoard</h1>
+      </div>
+      <div class="topbar-actions">
+        <button id="theme-toggle" class="btn btn-ghost" type="button">Dark mode</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="stats" aria-label="Task summary">
+      <div class="stat-card">
+        <span class="stat-label">Total tasks</span>
+        <strong id="stat-total" class="stat-value">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">In progress</span>
+        <strong id="stat-progress" class="stat-value">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Completed</span>
+        <strong id="stat-done" class="stat-value">0</strong>
+      </div>
+    </section>
+
+    <section class="panel">
+      <form id="add-task-form" class="add-form">
+        <input
+          id="task-title"
+          type="text"
+          placeholder="Add a new task..."
+          aria-label="New task title"
+          required
+        >
+        <select id="task-priority" aria-label="Task priority">
+          <option value="Medium">Medium priority</option>
+          <option value="High">High priority</option>
+          <option value="Low">Low priority</option>
+        </select>
+        <button type="submit" class="btn btn-primary">Add task</button>
+      </form>
+
+      <div class="toolbar">
+        <div class="tabs" role="tablist" aria-label="Filter tasks by status">
+          <button class="tab active" data-filter="all" type="button">All</button>
+          <button class="tab" data-filter="open" type="button">Open</button>
+          <button class="tab" data-filter="in_progress" type="button">In progress</button>
+          <button class="tab" data-filter="done" type="button">Done</button>
+        </div>
+        <input
+          id="search-input"
+          class="search"
+          type="search"
+          placeholder="Search tasks..."
+          aria-label="Search tasks"
+        >
+      </div>
+
+      <ul id="task-list" class="task-list"></ul>
+      <p id="empty-state" class="empty" hidden>No tasks match the current filter.</p>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'pulseboard_tasks_v1';
+    const DEFAULT_TASKS = [
+      { id: 1, title: 'Set up automated screenshot verification', priority: 'High', status: 'done' },
+      { id: 2, title: 'Audit mobile viewport responsiveness', priority: 'Medium', status: 'in_progress' },
+      { id: 3, title: 'Add keyboard shortcuts for quick task entry', priority: 'Low', status: 'open' },
+      { id: 4, title: 'Publish release notes for v1.2', priority: 'High', status: 'open' },
+    ];
+
+    let tasks = (() => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        return saved ? JSON.parse(saved) : DEFAULT_TASKS.slice();
+      } catch {
+        return DEFAULT_TASKS.slice();
+      }
+    })();
+
+    let activeFilter = 'all';
+    let searchQuery = '';
+
+    const listEl = document.getElementById('task-list');
+    const emptyEl = document.getElementById('empty-state');
+
+    function save() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); } catch {}
+    }
+
+    const NEXT_STATUS = { open: 'in_progress', in_progress: 'done', done: 'open' };
+    const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', done: 'Done' };
+
+    function render() {
+      document.getElementById('stat-total').textContent = tasks.length;
+      document.getElementById('stat-progress').textContent = tasks.filter(t => t.status === 'in_progress').length;
+      document.getElementById('stat-done').textContent = tasks.filter(t => t.status === 'done').length;
+
+      const filtered = tasks.filter(t => {
+        const matchesFilter = activeFilter === 'all' || t.status === activeFilter;
+        const matchesSearch = !searchQuery || t.title.toLowerCase().includes(searchQuery);
+        return matchesFilter && matchesSearch;
+      });
+
+      listEl.innerHTML = '';
+      emptyEl.hidden = filtered.length > 0;
+
+      for (const task of filtered) {
+        const li = document.createElement('li');
+        li.className = `task-item status-${task.status}`;
+
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'task-main';
+
+        const title = document.createElement('span');
+        title.className = 'task-title';
+        title.textContent = task.title;
+
+        const priority = document.createElement('span');
+        priority.className = `pill pill-${task.priority.toLowerCase()}`;
+        priority.textContent = task.priority;
+
+        titleWrap.append(title, priority);
+
+        const actions = document.createElement('div');
+        actions.className = 'task-actions';
+
+        const statusBtn = document.createElement('button');
+        statusBtn.type = 'button';
+        statusBtn.className = 'btn btn-small';
+        statusBtn.textContent = STATUS_LABEL[task.status];
+        statusBtn.title = 'Click to advance status';
+        statusBtn.addEventListener('click', () => {
+          task.status = NEXT_STATUS[task.status];
+          save();
+          render();
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-small btn-danger';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', () => {
+          tasks = tasks.filter(t => t.id !== task.id);
+          save();
+          render();
+        });
+
+        actions.append(statusBtn, delBtn);
+        li.append(titleWrap, actions);
+        listEl.append(li);
+      }
+    }
+
+    document.getElementById('add-task-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('task-title');
+      const priority = document.getElementById('task-priority').value;
+      const title = input.value.trim();
+      if (!title) return;
+      tasks.unshift({ id: Date.now(), title, priority, status: 'open' });
+      input.value = '';
+      save();
+      render();
+    });
+
+    document.querySelectorAll('.tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.filter;
+        render();
+      });
+    });
+
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      searchQuery = e.target.value.trim().toLowerCase();
+      render();
+    });
+
+    const themeBtn = document.getElementById('theme-toggle');
+    themeBtn.addEventListener('click', () => {
+      const dark = document.documentElement.classList.toggle('dark');
+      themeBtn.textContent = dark ? 'Light mode' : 'Dark mode';
+    });
+
+    render();
+  </script>
 </body>
 </html>
